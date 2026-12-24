@@ -7,6 +7,7 @@ requires-python = ">=3.12"
 dependencies = [
     "fancy-echograms @ git+https://github.com/gaspardringuenet/fancy-echograms.git@2ba9ca3d6ba4e6fab30643928fd8a1e9faf683f9",
     "matplotlib>=3.11.2",
+    "mlflow>=3.19.0",
     "numpy>=2.0",
     "scipy>=1.13",
     "torch>=2.4",
@@ -16,13 +17,16 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
+jupyterlab = [
+    "jupyter-server-proxy>=4.6.1",
+]
 
 [project.scripts]
-generate-synthetic = "unet_approach.synthetic:main"
-train-rfcm = "unet_approach.training:main"
-inspect-rfcm = "unet_approach.inspection:main"
-infer-rfcm = "unet_approach.inference:main"
-plot-regions = "unet_approach.region_plots:main"
+generate-synthetic = "unet_approach.pipe.synthetic.build:main"
+train-rfcm = "unet_approach.pipe.a_train:main"
+inspect-rfcm = "unet_approach.pipe.b_inspect:main"
+infer-rfcm = "unet_approach.pipe.c_infer:main"
+plot-regions = "unet_approach.pipe.d_region_plots:main"
 
 [build-system]
 requires = ["setuptools>=75"]

@@ -13,6 +13,11 @@ wheels/
 data/
 output/
 
+# Cache
+.*_cache/
+
 # Other
-.pytest_cache/
 .private/
+mlflow.db*
+mlartifacts/
+mlruns/

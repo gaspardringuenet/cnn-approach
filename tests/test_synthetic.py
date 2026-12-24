@@ -4,8 +4,13 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from unet_approach import SyntheticConfig, generate_synthetic
-from unet_approach.synthetic import _apply_shape, _boundary_weights, main
+from unet_approach.pipe.synthetic.build import (
+    SyntheticConfig,
+    _apply_shape,
+    _boundary_weights,
+    generate_synthetic,
+    main,
+)
 
 
 def test_background_gradient_and_coordinates():

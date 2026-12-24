@@ -8,11 +8,12 @@ import pytest
 import torch
 import xarray as xr
 
-from unet_approach import SyntheticConfig, generate_synthetic
-from unet_approach.data import PatchDataset, split_at_time_gaps, split_chronologically
-from unet_approach.inference import infer_checkpoint
-from unet_approach.region_plots import _frequencies, make_region_figures, plot_regions
-from unet_approach.training import TrainingConfig, train
+from unet_approach.pipe.a_train import train
+from unet_approach.pipe.c_infer import infer_checkpoint
+from unet_approach.pipe.d_region_plots import _frequencies, make_region_figures, plot_regions
+from unet_approach.pipe.synthetic.build import SyntheticConfig, generate_synthetic
+from unet_approach.utils.data import PatchDataset, split_at_time_gaps, split_chronologically
+from unet_approach.utils.training.config import TrainingConfig
 
 
 def _scene(n_pings=40, n_depths=12, seed=31):
@@ -37,18 +38,20 @@ def test_buffered_split_and_gap_segments():
     assert [segment.sizes["ping_time"] for segment in segments] == [8, 12]
 
 
-def test_cell_sampler_is_bounded_and_reproducible():
+def test_cell_sampler_is_bounded_and_fixed_per_dataset():
     dataset = PatchDataset(
         [_scene(23, 17)], (8, 6), sampling="cells", seed=73, shift_size_pct=10,
     )
     assert len(dataset) == 9
-    dataset.set_epoch(2)
     first = [(window.p, window.d) for window in dataset.windows]
-    dataset.set_epoch(3)
-    next_epoch = [(window.p, window.d) for window in dataset.windows]
-    dataset.set_epoch(2)
-    assert first == [(window.p, window.d) for window in dataset.windows]
-    assert first != next_epoch
+    repeat = PatchDataset(
+        [_scene(23, 17)], (8, 6), sampling="cells", seed=73, shift_size_pct=10,
+    )
+    other_seed = PatchDataset(
+        [_scene(23, 17)], (8, 6), sampling="cells", seed=74, shift_size_pct=10,
+    )
+    assert first == [(window.p, window.d) for window in repeat.windows]
+    assert first != [(window.p, window.d) for window in other_seed.windows]
     for window in dataset.windows:
         assert window.p >= window.cell_p and window.d >= window.cell_d
         assert window.p < window.p_limit and window.d < window.d_limit

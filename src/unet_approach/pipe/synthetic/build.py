@@ -10,6 +10,8 @@ from pathlib import Path
 import numpy as np
 import xarray as xr
 
+from .. import FREQUENCIES_HZ
+
 _RESPONSES = {
     "38 kHz dominant": (-20.0, -20.0),
     "70 kHz dominant": (20.0, 10.0),
@@ -255,6 +257,11 @@ def generate_synthetic(config: SyntheticConfig = SyntheticConfig()) -> xr.Datase
                 {"units": "m"},
             ),
             "channel": ["38 kHz", "70 kHz", "120 kHz"],
+            "frequency_nominal": (
+                "channel",
+                np.asarray(FREQUENCIES_HZ),
+                {"units": "Hz"},
+            ),
             "response_channel": ["70 kHz", "120 kHz"],
         },
         attrs={

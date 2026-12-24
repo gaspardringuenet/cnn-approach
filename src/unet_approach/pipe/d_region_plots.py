@@ -9,11 +9,12 @@ from pathlib import Path
 
 import numpy as np
 import xarray as xr
+from matplotlib import colormaps
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
-from matplotlib import colormaps
 
-from .data import CHANNELS
+from ..utils.data import resolve_channel_indices
+from . import FREQUENCIES_HZ
 
 
 def _read_regions(path: Path) -> tuple[np.ndarray, np.ndarray]:
@@ -30,7 +31,9 @@ def _read_regions(path: Path) -> tuple[np.ndarray, np.ndarray]:
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"{path}:{line}: invalid class or dSv value") from exc
             if cls < 0 or not np.isfinite(response).all():
-                raise ValueError(f"{path}:{line}: class and dSv values must be valid and finite")
+                raise ValueError(
+                    f"{path}:{line}: class and dSv values must be valid and finite"
+                )
             classes.append(cls)
             responses.append(response)
     if not classes:
@@ -42,21 +45,24 @@ def _frequencies(source: Path) -> np.ndarray:
     with xr.open_zarr(source, chunks=None) as ds:
         if "frequency_nominal" not in ds:
             raise ValueError("source store has no frequency_nominal variable")
-        freq = ds.frequency_nominal
-        if freq.dims != ("channel",):
-            raise ValueError("frequency_nominal must have the channel dimension")
-        if freq.attrs.get("units") != "Hz":
-            raise ValueError("frequency_nominal must have units of Hz")
-        names = ds.channel.values.tolist()
-        if any(names.count(name) != 1 for name in CHANNELS):
-            raise ValueError("source must contain each of the 38, 70 and 120 kHz channels once")
-        values = np.asarray(freq.sel(channel=list(CHANNELS)).values, dtype=np.float64)
-    if not np.isfinite(values).all() or np.any(values <= 0) or np.any(np.diff(values) <= 0):
-        raise ValueError("selected nominal frequencies must be positive, finite and increasing")
+        indices = resolve_channel_indices(ds, FREQUENCIES_HZ)
+        values = np.asarray(
+            ds.frequency_nominal.values[list(indices)], dtype=np.float64
+        )
+    if (
+        not np.isfinite(values).all()
+        or np.any(values <= 0)
+        or np.any(np.diff(values) <= 0)
+    ):
+        raise ValueError(
+            "selected nominal frequencies must be positive, finite and increasing"
+        )
     return values / 1000
 
 
-def make_region_figures(classes: np.ndarray, responses: np.ndarray, frequencies: np.ndarray) -> tuple[Figure, Figure]:
+def make_region_figures(
+    classes: np.ndarray, responses: np.ndarray, frequencies: np.ndarray
+) -> tuple[Figure, Figure]:
     """Create figures; class ribbons are population std across equally weighted regions."""
     identifiers = np.unique(classes)
     colors = colormaps["tab20"](np.linspace(0, 1, len(identifiers)))
@@ -68,14 +74,27 @@ def make_region_figures(classes: np.ndarray, responses: np.ndarray, frequencies:
     curve_ax = line.subplots()
     for cls, color in zip(identifiers, colors, strict=True):
         values = responses[classes == cls]
-        ax.scatter(values[:, 0], values[:, 1], s=18, alpha=0.65,
-                   color=color, label=f"Class {cls} (n={len(values)})")
+        ax.scatter(
+            values[:, 0],
+            values[:, 1],
+            s=18,
+            alpha=0.65,
+            color=color,
+            label=f"Class {cls} (n={len(values)})",
+        )
         curves = np.column_stack((np.zeros(len(values)), values))
         mean = curves.mean(axis=0)
         std = curves.std(axis=0, ddof=0)
-        curve_ax.plot(frequencies, mean, marker="o", color=color,
-                      label=f"Class {cls} (n={len(values)})")
-        curve_ax.fill_between(frequencies, mean - std, mean + std, color=color, alpha=0.18)
+        curve_ax.plot(
+            frequencies,
+            mean,
+            marker="o",
+            color=color,
+            label=f"Class {cls} (n={len(values)})",
+        )
+        curve_ax.fill_between(
+            frequencies, mean - std, mean + std, color=color, alpha=0.18
+        )
     ax.axhline(0, color="0.7", linewidth=0.7)
     ax.axvline(0, color="0.7", linewidth=0.7)
     ax.set_xlabel("Mean Sv(70 kHz) − Sv(38 kHz) [dB]")
@@ -109,10 +128,18 @@ def plot_regions(products: Path, output: Path, *, source: Path | None = None) ->
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description="Plot predicted region responses from inference products.")
-    parser.add_argument("products", type=Path, help="directory containing regions.csv and manifest.json")
-    parser.add_argument("--output", type=Path, required=True, help="new directory for figures")
-    parser.add_argument("--source-store", type=Path, help="override source store recorded in manifest")
+    parser = argparse.ArgumentParser(
+        description="Plot predicted region responses from inference products."
+    )
+    parser.add_argument(
+        "products", type=Path, help="directory containing regions.csv and manifest.json"
+    )
+    parser.add_argument(
+        "--output", type=Path, required=True, help="new directory for figures"
+    )
+    parser.add_argument(
+        "--source-store", type=Path, help="override source store recorded in manifest"
+    )
     args = parser.parse_args(argv)
     try:
         plot_regions(args.products, args.output, source=args.source_store)

@@ -2,16 +2,26 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+import mlflow
 import numpy as np
 import pytest
 import torch
 import xarray as xr
 
-from unet_approach import SyntheticConfig, generate_synthetic
-from unet_approach.data import PatchDataset, fit_normalization, validate_splits
 from unet_approach.model import MembershipNet
+from unet_approach.pipe.a_train import train
+from unet_approach.pipe.synthetic.build import SyntheticConfig, generate_synthetic
 from unet_approach.rfcm import RFCMLoss
-from unet_approach.training import TrainingConfig, train
+from unet_approach.utils.data import PatchDataset, fit_normalization, validate_splits
+from unet_approach.utils.training.config import TrainingConfig
+
+FREQUENCIES_HZ = (38000.0, 70000.0, 120000.0)
+
+
+@pytest.fixture(autouse=True)
+def isolated_mlflow(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", f"sqlite:///{tmp_path / 'mlflow.db'}")
 
 
 @pytest.mark.parametrize("mode", ["global", "patch"])
@@ -90,12 +100,12 @@ def test_streamed_patches_normalization_padding_and_split_guards(tmp_path):
     _scene(train_path, 1)
     _scene(val_path, 2)
     _scene(copy_path, 1)
-    validate_splits([train_path], [val_path])
+    validate_splits([train_path], [val_path], frequencies_hz=FREQUENCIES_HZ)
     with pytest.raises(ValueError, match="both splits"):
-        validate_splits([train_path], [train_path])
+        validate_splits([train_path], [train_path], frequencies_hz=FREQUENCIES_HZ)
     with pytest.raises(ValueError, match="different seeds"):
-        validate_splits([train_path], [copy_path])
-    dataset = PatchDataset([train_path], (20, 15))
+        validate_splits([train_path], [copy_path], frequencies_hz=FREQUENCIES_HZ)
+    dataset = PatchDataset([train_path], (20, 15), frequencies_hz=FREQUENCIES_HZ)
     try:
         norm = fit_normalization(dataset)
         with xr.open_zarr(train_path) as scene:
@@ -122,7 +132,7 @@ def test_nonfinite_channels_and_explicit_validity_are_masked(tmp_path):
     scene.valid.values[2, 0] = False
     path = tmp_path / "partial.zarr"
     scene.to_zarr(path, zarr_format=2, consolidated=True)
-    dataset = PatchDataset([path], (12, 10))
+    dataset = PatchDataset([path], (12, 10), frequencies_hz=FREQUENCIES_HZ)
     try:
         raw, valid = dataset.read(0)
         assert not valid[:3, 0].any()
@@ -140,6 +150,7 @@ def test_training_both_modes_and_checkpoint(tmp_path, mode):
     _scene(train_path, 11)
     _scene(val_path, 12)
     config = TrainingConfig(
+        frequencies_hz=(38000.0, 70000.0, 120000.0),
         train=(str(train_path),), validation=(str(val_path),), output=str(tmp_path / "out"),
         center_mode=mode, clusters=3, hidden_channels=4, patch_pings=20, patch_depth=15,
         epochs=2, batch_size=2, device="cpu", seed=3,
@@ -176,6 +187,7 @@ def test_training_on_mps(tmp_path, mode):
     _scene(train_path, 21)
     _scene(val_path, 22)
     checkpoint = train(TrainingConfig(
+        frequencies_hz=(38000.0, 70000.0, 120000.0),
         train=(str(train_path),), validation=(str(val_path),), output=str(tmp_path / "out"),
         center_mode=mode, clusters=3, hidden_channels=4, patch_pings=20, patch_depth=15,
         epochs=1, batch_size=2, device="mps",
@@ -191,9 +203,84 @@ def test_default_patch_size_on_mps(tmp_path):
             n_pings=256, n_depths=128, seed=seed, nan_square_size=(50, 80),
         )).to_zarr(path, zarr_format=2, consolidated=True)
     train(TrainingConfig(
+        frequencies_hz=(38000.0, 70000.0, 120000.0),
         train=(str(paths[0]),), validation=(str(paths[1]),),
         output=str(tmp_path / "out"), epochs=1, batch_size=1, device="mps",
     ))
     metrics = json.loads((tmp_path / "out" / "metrics.jsonl").read_text())
     assert metrics["train"]["valid_pixels"] > 0
     assert metrics["train"]["mps_allocated_bytes"] > 0
+
+
+def test_training_records_mlflow_run(tmp_path):
+    torch.set_num_threads(1)
+    train_path, val_path = tmp_path / "train.zarr", tmp_path / "val.zarr"
+    _scene(train_path, 31)
+    _scene(val_path, 32)
+    config = TrainingConfig(
+        frequencies_hz=(38000.0, 70000.0, 120000.0),
+        train=(str(train_path),), validation=(str(val_path),), output=str(tmp_path / "out"),
+        clusters=3, hidden_channels=4, patch_pings=20, patch_depth=15,
+        epochs=2, batch_size=2, device="cpu", seed=3,
+    )
+    checkpoint = torch.load(
+        train(config, experiment_name="test-rfcm", run_name="unit"),
+        map_location="cpu", weights_only=True,
+    )
+    run = mlflow.get_run(checkpoint["mlflow_run_id"])
+    assert run.info.status == "FINISHED"
+    assert run.info.run_name == "unit"
+    assert run.data.params["clusters"] == "3"
+    assert run.data.tags["center_mode"] == "global"
+    client = mlflow.MlflowClient()
+    steps = [m.step for m in client.get_metric_history(run.info.run_id, "validation/loss")]
+    assert steps == [1, 2]
+    assert client.get_metric_history(run.info.run_id, "train/membership_usage_0")
+    artifacts = {a.path for a in client.list_artifacts(run.info.run_id)}
+    assert {"config.json", "metrics.jsonl", "checkpoint.pt"} <= artifacts
+
+
+def test_failed_training_marks_mlflow_run_failed(tmp_path):
+    train_path, val_path = tmp_path / "train.zarr", tmp_path / "val.zarr"
+    _scene(train_path, 41)
+    _scene(val_path, 42)
+    output = tmp_path / "existing"
+    output.mkdir()
+    config = TrainingConfig(
+        frequencies_hz=(38000.0, 70000.0, 120000.0),
+        train=(str(train_path),), validation=(str(val_path),), output=str(output),
+        clusters=3, hidden_channels=4, patch_pings=20, patch_depth=15,
+        epochs=1, batch_size=2, device="cpu",
+    )
+    with pytest.raises(FileExistsError):
+        train(config, experiment_name="test-rfcm", run_name="collision")
+    runs = mlflow.search_runs(
+        experiment_names=["test-rfcm"], output_format="list"
+    )
+    (run,) = [r for r in runs if r.info.run_name == "collision"]
+    assert run.info.status == "FAILED"
+
+
+def test_num_workers_do_not_change_training(tmp_path):
+    torch.set_num_threads(1)
+    train_path, val_path = tmp_path / "train.zarr", tmp_path / "val.zarr"
+    _scene(train_path, 51)
+    _scene(val_path, 52)
+    settings = dict(
+        frequencies_hz=(38000.0, 70000.0, 120000.0),
+        train=(str(train_path),), validation=(str(val_path),),
+        clusters=3, hidden_channels=4, patch_pings=20, patch_depth=15,
+        epochs=1, batch_size=2, device="cpu", seed=3,
+    )
+    in_process = torch.load(
+        train(TrainingConfig(output=str(tmp_path / "in"), **settings)),
+        map_location="cpu", weights_only=True,
+    )
+    with_workers = torch.load(
+        train(TrainingConfig(output=str(tmp_path / "workers"), num_workers=2, **settings)),
+        map_location="cpu", weights_only=True,
+    )
+    for key in in_process["model_state"]:
+        torch.testing.assert_close(
+            in_process["model_state"][key], with_workers["model_state"][key], rtol=0, atol=0
+        )

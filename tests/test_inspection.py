@@ -5,17 +5,18 @@ import pytest
 import torch
 from PIL import Image
 
-from unet_approach import SyntheticConfig, generate_synthetic
-from unet_approach.data import Normalization, PatchDataset
-from unet_approach.inspection import (
+from unet_approach.model import MembershipNet
+from unet_approach.pipe.a_train import train
+from unet_approach.pipe.b_inspect import inspect_checkpoint
+from unet_approach.pipe.synthetic.build import SyntheticConfig, generate_synthetic
+from unet_approach.utils.data import Normalization, PatchDataset
+from unet_approach.utils.inspection import (
     class_figure,
-    inspect_checkpoint,
     predict_patch,
     rgb_figure,
     soft_figure,
 )
-from unet_approach.model import MembershipNet
-from unet_approach.training import TrainingConfig, train
+from unet_approach.utils.training.config import TrainingConfig
 
 
 @pytest.fixture(params=["global", "patch"])

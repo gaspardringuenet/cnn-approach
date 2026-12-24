@@ -66,9 +66,20 @@ runs use deterministic PyTorch operations. `--device auto` selects MPS, CUDA,
 or CPU in that order; explicitly requested unavailable devices fail. The
 pipeline does not enable automatic MPS-to-CPU fallback.
 
+Each run is also recorded in MLflow. Parameters, tags, and per-epoch metrics
+(`train/*` and `validation/*`, stepped by epoch) go to the tracking store, and
+`config.json`, `metrics.jsonl`, and `checkpoint.pt` are attached as artifacts.
+Without configuration the store is `mlflow.db` in the current directory, with
+artifacts in `mlartifacts/`; set `MLFLOW_TRACKING_URI` to use another store.
+Choose the experiment and run with `--experiment-name` (default
+`rfcm-training`) and `--run-name` (default: the output directory name). The
+checkpoint's `mlflow_run_id` links it to its run. Browse runs with
+`uv run mlflow ui`.
+
 The loader streams Zarr `Sv`, selecting the three named channels and forming
-raw 70−38 and 120−38 kHz dSv in dB. Each training epoch samples one
-reproducibly shifted patch from each non-overlapping parent cell; validation
+raw 70−38 and 120−38 kHz dSv in dB. Training samples one reproducibly
+shifted patch from each non-overlapping parent cell; the offsets are drawn
+once when the dataset is created and stay fixed across epochs. Validation
 uses fixed, gap-free tiling. Non-finite
 channels, false `valid` pixels and padding are excluded. The two normalized
 dSv channels and a validity channel are input to a shallow CNN; the loss
@@ -134,8 +145,9 @@ define usable pixels. It splits sampler blocks and connected regions at ping
 gaps greater than 300 seconds. Timestamp-weighted RFCM smoothing remains a
 future experiment; the current loss uses array-neighbor weights.
 
-Training uses one reproducible, randomly shifted patch per parent cell per
-epoch, where each cell is 10% larger than its patch. Validation inference
+Training uses one reproducible, randomly shifted patch per parent cell, where
+each cell is 10% larger than its patch. The offsets are fixed for the run.
+Validation inference
 uses 50%-overlapping patches and a squared-sine weighted blend, producing
 soft memberships, normalized per-pixel memberships, entropy, and a validity
 mask in `validation-products/validation.zarr`. Scores are not calibrated

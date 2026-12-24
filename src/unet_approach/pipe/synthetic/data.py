@@ -11,7 +11,8 @@ import torch
 import xarray as xr
 from torch.utils.data import Dataset
 
-CHANNELS = ["38 kHz", "70 kHz", "120 kHz"]
+from ...utils.data import resolve_channel_indices
+from .. import FREQUENCIES_HZ
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,7 @@ class PatchDataset(Dataset):
         self.normalization: Normalization | None = None
         self.scenes: list[xr.Dataset] = []
         self.windows: list[tuple[int, int, int]] = []
+        self.channel_indices: list[tuple[int, ...]] = []
         try:
             for path in paths:
                 scene = xr.open_zarr(path, chunks=None)
@@ -44,11 +46,11 @@ class PatchDataset(Dataset):
                     raise ValueError(
                         f"{path}: Sv must have ping_time, depth and channel dimensions"
                     )
-                channels = scene.channel.values.tolist()
-                if any(channels.count(name) != 1 for name in CHANNELS):
-                    raise ValueError(
-                        f"{path}: Sv must contain each required channel exactly once"
-                    )
+                try:
+                    channel_indices = resolve_channel_indices(scene, FREQUENCIES_HZ)
+                except ValueError as exc:
+                    raise ValueError(f"{path}: {exc}") from exc
+                self.channel_indices.append(channel_indices)
                 if "valid" in scene and (
                     set(scene.valid.dims) != {"ping_time", "depth"}
                     or scene.valid.dtype != np.dtype(bool)
@@ -84,8 +86,7 @@ class PatchDataset(Dataset):
             "depth": slice(depth, depth + self.patch_shape[1]),
         }
         sv = np.asarray(
-            scene.Sv.isel(**selection)
-            .sel(channel=CHANNELS)
+            scene.Sv.isel(channel=list(self.channel_indices[scene_index]), **selection)
             .transpose("channel", "ping_time", "depth")
             .values,
             dtype=np.float32,
