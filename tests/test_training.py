@@ -8,12 +8,12 @@ import pytest
 import torch
 import xarray as xr
 
-from unet_approach.model import MembershipNet
-from unet_approach.pipe.a_train import train
-from unet_approach.pipe.synthetic.build import SyntheticConfig, generate_synthetic
-from unet_approach.rfcm import RFCMLoss
-from unet_approach.utils.data import PatchDataset, fit_normalization, validate_splits
-from unet_approach.utils.training.config import TrainingConfig
+from cnn_approach.model import MembershipNet
+from cnn_approach.pipe.a_train import train
+from cnn_approach.pipe.synthetic.build import SyntheticConfig, generate_synthetic
+from cnn_approach.rfcm import RFCMLoss
+from cnn_approach.utils.data import PatchDataset, fit_normalization, validate_splits
+from cnn_approach.utils.training.config import TrainingConfig
 
 FREQUENCIES_HZ = (38000.0, 70000.0, 120000.0)
 

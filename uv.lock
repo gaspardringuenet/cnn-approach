@@ -580,6 +580,44 @@ wheels = [
 ]
 
 [[package]]
+name = "cnn-approach"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "fancy-echograms" },
+    { name = "matplotlib" },
+    { name = "mlflow" },
+    { name = "numpy" },
+    { name = "scipy" },
+    { name = "torch" },
+    { name = "xarray" },
+    { name = "zarr" },
+]
+
+[package.optional-dependencies]
+jupyterlab = [
+    { name = "jupyter-server-proxy" },
+]
+test = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fancy-echograms", git = "https://github.com/gaspardringuenet/fancy-echograms.git?rev=2ba9ca3d6ba4e6fab30643928fd8a1e9faf683f9" },
+    { name = "jupyter-server-proxy", marker = "extra == 'jupyterlab'", specifier = ">=4.6.1" },
+    { name = "matplotlib", specifier = ">=3.11.2" },
+    { name = "mlflow", specifier = ">=3.19.0" },
+    { name = "numpy", specifier = ">=2.0" },
+    { name = "pytest", marker = "extra == 'test'", specifier = ">=8" },
+    { name = "scipy", specifier = ">=1.13" },
+    { name = "torch", specifier = ">=2.4" },
+    { name = "xarray", specifier = ">=2024.11" },
+    { name = "zarr", specifier = ">=3" },
+]
+provides-extras = ["test", "jupyterlab"]
+
+[[package]]
 name = "colorama"
 version = "0.4.6"
 source = { registry = "https://pypi.org/simple" }
@@ -3916,44 +3954,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/7a/29/6a1391d31cd00ff9e
 wheels = [
     { url = "https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl", hash = "sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec", size = 348210, upload-time = "2026-10-28T09:57:07.276Z" },
 ]
-
-[[package]]
-name = "unet-approach"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "fancy-echograms" },
-    { name = "matplotlib" },
-    { name = "mlflow" },
-    { name = "numpy" },
-    { name = "scipy" },
-    { name = "torch" },
-    { name = "xarray" },
-    { name = "zarr" },
-]
-
-[package.optional-dependencies]
-jupyterlab = [
-    { name = "jupyter-server-proxy" },
-]
-test = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "fancy-echograms", git = "https://github.com/gaspardringuenet/fancy-echograms.git?rev=2ba9ca3d6ba4e6fab30643928fd8a1e9faf683f9" },
-    { name = "jupyter-server-proxy", marker = "extra == 'jupyterlab'", specifier = ">=4.6.1" },
-    { name = "matplotlib", specifier = ">=3.11.2" },
-    { name = "mlflow", specifier = ">=3.19.0" },
-    { name = "numpy", specifier = ">=2.0" },
-    { name = "pytest", marker = "extra == 'test'", specifier = ">=8" },
-    { name = "scipy", specifier = ">=1.13" },
-    { name = "torch", specifier = ">=2.4" },
-    { name = "xarray", specifier = ">=2024.11" },
-    { name = "zarr", specifier = ">=3" },
-]
-provides-extras = ["test", "jupyterlab"]
 
 [[package]]
 name = "uri-template"

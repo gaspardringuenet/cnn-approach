@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from unet_approach.pipe.synthetic.build import (
+from cnn_approach.pipe.synthetic.build import (
     SyntheticConfig,
     _apply_shape,
     _boundary_weights,

@@ -1,5 +1,5 @@
 def main():
-    print("Hello from unet-approach!")
+    print("Hello from cnn-approach!")
 
 
 if __name__ == "__main__":

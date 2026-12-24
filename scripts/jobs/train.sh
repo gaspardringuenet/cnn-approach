@@ -2,6 +2,7 @@
 
 #SBATCH --job-name=train-rfcm     # Job name
 #SBATCH --output=job_%j.out       # Standard output and error log
+#SBATCH --partition=gpu           # GPU partition (cpu partition's QOS allows no GPUs)
 #SBATCH --gres=gpu:1              # Number of GPUs
 #SBATCH --mem=16G                 # Memory allocation (provisional; tune with reportseff)
 #SBATCH -c 1                      # Number of CPU cores

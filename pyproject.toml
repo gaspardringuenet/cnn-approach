@@ -1,5 +1,5 @@
 [project]
-name = "unet-approach"
+name = "cnn-approach"
 version = "0.1.0"
 description = "Spatial clustering experiments for multifrequency acoustic data"
 readme = "README.md"
@@ -22,11 +22,11 @@ jupyterlab = [
 ]
 
 [project.scripts]
-generate-synthetic = "unet_approach.pipe.synthetic.build:main"
-train-rfcm = "unet_approach.pipe.a_train:main"
-inspect-rfcm = "unet_approach.pipe.b_inspect:main"
-infer-rfcm = "unet_approach.pipe.c_infer:main"
-plot-regions = "unet_approach.pipe.d_region_plots:main"
+generate-synthetic = "cnn_approach.pipe.synthetic.build:main"
+train-rfcm = "cnn_approach.pipe.a_train:main"
+inspect-rfcm = "cnn_approach.pipe.b_inspect:main"
+infer-rfcm = "cnn_approach.pipe.c_infer:main"
+plot-regions = "cnn_approach.pipe.d_region_plots:main"
 
 [build-system]
 requires = ["setuptools>=75"]

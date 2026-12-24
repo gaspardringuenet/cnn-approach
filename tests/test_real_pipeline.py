@@ -8,12 +8,12 @@ import pytest
 import torch
 import xarray as xr
 
-from unet_approach.pipe.a_train import train
-from unet_approach.pipe.c_infer import infer_checkpoint
-from unet_approach.pipe.d_region_plots import _frequencies, make_region_figures, plot_regions
-from unet_approach.pipe.synthetic.build import SyntheticConfig, generate_synthetic
-from unet_approach.utils.data import PatchDataset, split_at_time_gaps, split_chronologically
-from unet_approach.utils.training.config import TrainingConfig
+from cnn_approach.pipe.a_train import train
+from cnn_approach.pipe.c_infer import infer_checkpoint
+from cnn_approach.pipe.d_region_plots import _frequencies, make_region_figures, plot_regions
+from cnn_approach.pipe.synthetic.build import SyntheticConfig, generate_synthetic
+from cnn_approach.utils.data import PatchDataset, split_at_time_gaps, split_chronologically
+from cnn_approach.utils.training.config import TrainingConfig
 
 
 def _scene(n_pings=40, n_depths=12, seed=31):

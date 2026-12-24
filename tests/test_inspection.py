@@ -5,18 +5,18 @@ import pytest
 import torch
 from PIL import Image
 
-from unet_approach.model import MembershipNet
-from unet_approach.pipe.a_train import train
-from unet_approach.pipe.b_inspect import inspect_checkpoint
-from unet_approach.pipe.synthetic.build import SyntheticConfig, generate_synthetic
-from unet_approach.utils.data import Normalization, PatchDataset
-from unet_approach.utils.inspection import (
+from cnn_approach.model import MembershipNet
+from cnn_approach.pipe.a_train import train
+from cnn_approach.pipe.b_inspect import inspect_checkpoint
+from cnn_approach.pipe.synthetic.build import SyntheticConfig, generate_synthetic
+from cnn_approach.utils.data import Normalization, PatchDataset
+from cnn_approach.utils.inspection import (
     class_figure,
     predict_patch,
     rgb_figure,
     soft_figure,
 )
-from unet_approach.utils.training.config import TrainingConfig
+from cnn_approach.utils.training.config import TrainingConfig
 
 
 @pytest.fixture(params=["global", "patch"])

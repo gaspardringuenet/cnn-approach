@@ -19,7 +19,7 @@ The Python API provides further shape controls:
 
 ```python
 import xarray as xr
-from unet_approach import SyntheticConfig, generate_synthetic
+from cnn_approach.pipe.synthetic.build import SyntheticConfig, generate_synthetic
 
 scene = generate_synthetic(SyntheticConfig(seed=42, nan_squares=2))
 scene.to_zarr("scene.zarr", mode="w-", consolidated=True, zarr_format=2)
