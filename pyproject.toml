@@ -1,0 +1,32 @@
+[project]
+name = "unet-approach"
+version = "0.1.0"
+description = "Spatial clustering experiments for multifrequency acoustic data"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fancy-echograms @ git+https://github.com/gaspardringuenet/fancy-echograms.git@2ba9ca3d6ba4e6fab30643928fd8a1e9faf683f9",
+    "matplotlib>=3.11.2",
+    "numpy>=2.0",
+    "scipy>=1.13",
+    "torch>=2.4",
+    "xarray>=2024.11",
+    "zarr>=3",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.scripts]
+generate-synthetic = "unet_approach.synthetic:main"
+train-rfcm = "unet_approach.training:main"
+inspect-rfcm = "unet_approach.inspection:main"
+infer-rfcm = "unet_approach.inference:main"
+plot-regions = "unet_approach.region_plots:main"
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
