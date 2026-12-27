@@ -21,3 +21,4 @@ output/
 mlflow.db*
 mlartifacts/
 mlruns/
+.DS_Store
