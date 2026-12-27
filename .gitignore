@@ -12,13 +12,11 @@ wheels/
 # Data
 /data/
 output/
+runs/
 
 # Cache
 .*_cache/
 
 # Other
 .private/
-mlflow.db*
-mlartifacts/
-mlruns/
 .DS_Store
