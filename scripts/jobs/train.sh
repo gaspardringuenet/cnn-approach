@@ -1,34 +1,28 @@
 #!/bin/bash
 
-#SBATCH --job-name=train-rfcm     # Job name
-#SBATCH --output=job_%j.out       # Standard output and error log
-#SBATCH --partition=gpu           # GPU partition (cpu partition's QOS allows no GPUs)
-#SBATCH --gres=gpu:1              # Number of GPUs
-#SBATCH --mem=16G                 # Memory allocation (provisional; tune with reportseff)
-#SBATCH -c 1                      # Number of CPU cores
+#SBATCH --job-name=train-rfcm
+#SBATCH --output=job_%j.out
+#SBATCH --partition=gpu
+#SBATCH --gres=gpu:1
+#SBATCH --mem=16G
+#SBATCH -c 1
 
 set -euo pipefail
 
-root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
-cd "$root"
-
+cd "$SLURM_SUBMIT_DIR"
 uv sync --extra jupyterlab
 
 export MLFLOW_TRACKING_URI="${MLFLOW_TRACKING_URI:-http://127.0.0.1:5000}"
-if ! curl -fsS "$MLFLOW_TRACKING_URI/health" >/dev/null; then
-  printf 'MLflow server not reachable at %s. Start it from a JupyterLab terminal: mlflow server --backend-store-uri runs/mlflow --host 127.0.0.1 --port 5000\n' "$MLFLOW_TRACKING_URI" >&2
+curl -fsS "$MLFLOW_TRACKING_URI/health" >/dev/null || {
+  echo "MLflow server not reachable at $MLFLOW_TRACKING_URI. Start it from the JupyterLab console." >&2
   exit 1
-fi
+}
 
 data="${DATA_STORE:-${HOME}/Data/These_Gaspard/tapioca/abracos/a1/acoustic/EI002_3pings1m/Echointegration.zarr}"
-if [[ ! -d "$data" ]]; then
-  printf 'Input Zarr store not found: %s\n' "$data" >&2
-  exit 1
-fi
 
-mkdir -p "$root/output"
-run_dir="$(mktemp -d "$root/output/real-data.XXXXXX")"
-printf 'Output directory: %s\n' "$run_dir"
+mkdir -p output
+run_dir="$(mktemp -d output/real-data.XXXXXX)"
+echo "Output directory: $run_dir"
 
 uv run train-rfcm --input-store "$data" \
   --output "$run_dir/training" \
