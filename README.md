@@ -66,6 +66,12 @@ runs use deterministic PyTorch operations. `--device auto` selects MPS, CUDA,
 or CPU in that order; explicitly requested unavailable devices fail. The
 pipeline does not enable automatic MPS-to-CPU fallback.
 
+Progress is printed as one table row per epoch, with a `<- best validation
+loss so far` marker on improving epochs and a summary at the end.
+`checkpoint.pt` is overwritten every epoch, so it holds the last epoch, not
+necessarily the best one. An existing output directory is rejected before an
+MLflow run is started.
+
 Each run is also recorded in MLflow. Parameters, tags, and per-epoch metrics
 (`train/*` and `validation/*`, stepped by epoch) go to the tracking store, and
 `config.json`, `metrics.jsonl`, and `checkpoint.pt` are attached as artifacts.

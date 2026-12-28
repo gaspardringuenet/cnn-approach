@@ -21,7 +21,7 @@ mkdir -p output
 run_dir="$(mktemp -d output/real-data.XXXXXX)"
 echo "Output directory: $run_dir"
 
-uv run train-rfcm --input-store "$data" \
+uv run train-rfcm --store "$data" \
   --output "$run_dir/training" \
   --center-mode global \
   --clusters 8 \

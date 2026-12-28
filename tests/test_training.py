@@ -9,6 +9,7 @@ import torch
 import xarray as xr
 
 from cnn_approach.model import MembershipNet
+from cnn_approach.pipe import a_train
 from cnn_approach.pipe.a_train import train
 from cnn_approach.pipe.synthetic.build import SyntheticConfig, generate_synthetic
 from cnn_approach.rfcm import RFCMLoss
@@ -240,7 +241,7 @@ def test_training_records_mlflow_run(tmp_path):
     assert {"config.json", "metrics.jsonl", "checkpoint.pt"} <= artifacts
 
 
-def test_failed_training_marks_mlflow_run_failed(tmp_path):
+def test_existing_output_fails_before_mlflow_run(tmp_path):
     train_path, val_path = tmp_path / "train.zarr", tmp_path / "val.zarr"
     _scene(train_path, 41)
     _scene(val_path, 42)
@@ -254,11 +255,62 @@ def test_failed_training_marks_mlflow_run_failed(tmp_path):
     )
     with pytest.raises(FileExistsError):
         train(config, experiment_name="test-rfcm", run_name="collision")
-    runs = mlflow.search_runs(
-        experiment_names=["test-rfcm"], output_format="list"
+    assert mlflow.get_experiment_by_name("test-rfcm") is None
+
+
+def test_cli_maps_flags_to_training_config(monkeypatch):
+    calls = {}
+    monkeypatch.setattr(
+        a_train, "train", lambda config, **kwargs: calls.update(config=config, **kwargs)
     )
-    (run,) = [r for r in runs if r.info.run_name == "collision"]
-    assert run.info.status == "FAILED"
+    a_train.main([
+        "--store", "scene.zarr", "--output", "out", "--clusters", "4",
+        "--frequencies-hz", "30000", "50000", "90000", "--run-name", "r1",
+    ])
+    assert calls["config"].store == "scene.zarr"
+    assert calls["config"].output == "out"
+    assert calls["config"].clusters == 4
+    assert calls["config"].frequencies_hz == (30000.0, 50000.0, 90000.0)
+    assert calls["run_name"] == "r1"
+
+
+def test_cli_rejects_mixed_sources():
+    with pytest.raises(SystemExit) as exc:
+        a_train.main([
+            "--store", "a.zarr", "--train", "b.zarr", "--validation", "c.zarr",
+            "--output", "out",
+        ])
+    assert exc.value.code == 2
+
+
+def test_channel_labels_follow_frequencies():
+    assert a_train.channel_labels((30000.0, 50000.0, 90000.0)) == [
+        "50 kHz - 30 kHz",
+        "90 kHz - 30 kHz",
+    ]
+
+
+def test_report_marks_best_validation_epoch(tmp_path, capsys):
+    torch.set_num_threads(1)
+    train_path, val_path = tmp_path / "train.zarr", tmp_path / "val.zarr"
+    _scene(train_path, 61)
+    _scene(val_path, 62)
+    train(TrainingConfig(
+        frequencies_hz=(38000.0, 70000.0, 120000.0),
+        train=(str(train_path),), validation=(str(val_path),), output=str(tmp_path / "out"),
+        clusters=3, hidden_channels=4, patch_pings=20, patch_depth=15,
+        epochs=3, batch_size=2, device="cpu", seed=3,
+    ))
+    records = [
+        json.loads(line)
+        for line in (tmp_path / "out" / "metrics.jsonl").read_text().splitlines()
+    ]
+    best = min(records, key=lambda record: record["validation"]["loss"])["epoch"]
+    lines = capsys.readouterr().out.splitlines()
+    assert f"best validation epoch: {best} " in "\n".join(lines)
+    assert any(
+        line.lstrip().startswith(f"{best} ") and "<- best" in line for line in lines
+    )
 
 
 def test_num_workers_do_not_change_training(tmp_path):

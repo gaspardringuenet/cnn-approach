@@ -60,6 +60,17 @@ class Patch:
         yield self.d
 
 
+def parent_cell_shape(
+    patch_shape: tuple[int, int], shift_size_pct: float
+) -> tuple[int, int]:
+    """Size of the non-overlapping cell that holds one randomly shifted patch."""
+    patch_p, patch_d = patch_shape
+    return (
+        patch_p + ceil(patch_p * shift_size_pct / 100),
+        patch_d + ceil(patch_d * shift_size_pct / 100),
+    )
+
+
 def _make_cells_cells(
     patch_shape: tuple[int, int],
     n_pings: int,
@@ -67,9 +78,7 @@ def _make_cells_cells(
     shift_size_pct: float,
     **_,
 ) -> Iterator[Cell]:
-    patch_p, patch_d = patch_shape
-    cell_p = patch_p + ceil(patch_p * shift_size_pct / 100)
-    cell_d = patch_d + ceil(patch_d * shift_size_pct / 100)
+    cell_p, cell_d = parent_cell_shape(patch_shape, shift_size_pct)
     return (
         Cell(
             p,
