@@ -69,8 +69,9 @@ pipeline does not enable automatic MPS-to-CPU fallback.
 Each run is also recorded in MLflow. Parameters, tags, and per-epoch metrics
 (`train/*` and `validation/*`, stepped by epoch) go to the tracking store, and
 `config.json`, `metrics.jsonl`, and `checkpoint.pt` are attached as artifacts.
-Without configuration the store is `mlflow.db` in the current directory, with
-artifacts in `mlartifacts/`; set `MLFLOW_TRACKING_URI` to use another store.
+The store is a local SQLite file, `mlflow.db` in the current directory by
+default, with artifacts in `mlartifacts/`; no server is needed. The job scripts
+use `runs/mlflow/mlflow.db`. Set `MLFLOW_TRACKING_URI` to use another store.
 Choose the experiment and run with `--experiment-name` (default
 `rfcm-training`) and `--run-name` (default: the output directory name). The
 checkpoint's `mlflow_run_id` links it to its run. Browse runs with

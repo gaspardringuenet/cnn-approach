@@ -159,6 +159,7 @@ def _train(config: TrainingConfig, run_id: str) -> Path:
                         f"epoch {epoch + 1}: train={train_metrics['loss']:.5g} "
                         f"validation={validation_metrics['loss']:.5g}"
                     )
+            tracking.log_model(model)
             tracking.log_artifacts(output)
             return output / "checkpoint.pt"
         finally:

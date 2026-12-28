@@ -7,6 +7,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import mlflow
+import mlflow.pytorch
+import torch
 from mlflow.entities import Run
 
 DEFAULT_EXPERIMENT = "rfcm-training"
@@ -38,6 +40,10 @@ def log_epoch(epoch: int, train_metrics: dict, validation_metrics: dict) -> None
             else:
                 values[f"{split}/{key}"] = float(value)
     mlflow.log_metrics(values, step=epoch)
+
+
+def log_model(model: torch.nn.Module) -> None:
+    mlflow.pytorch.log_model(model, name="model", serialization_format="pickle")
 
 
 def log_artifacts(output: Path) -> None:

@@ -1,7 +1,7 @@
 #!/bin/bash
 
 #SBATCH --job-name=train-rfcm
-#SBATCH --output=job_%j.out
+#SBATCH --output=output/jobs/job_%j.out
 #SBATCH --partition=gpu
 #SBATCH --gres=gpu:1
 #SBATCH --mem=16G
@@ -12,11 +12,8 @@ set -euo pipefail
 cd "$SLURM_SUBMIT_DIR"
 uv sync --extra jupyterlab
 
-export MLFLOW_TRACKING_URI="${MLFLOW_TRACKING_URI:-http://127.0.0.1:5000}"
-curl -fsS "$MLFLOW_TRACKING_URI/health" >/dev/null || {
-  echo "MLflow server not reachable at $MLFLOW_TRACKING_URI. Start it from the JupyterLab console." >&2
-  exit 1
-}
+export MLFLOW_TRACKING_URI="${MLFLOW_TRACKING_URI:-sqlite:///runs/mlflow/mlflow.db}"
+mkdir -p runs/mlflow
 
 data="${DATA_STORE:-${HOME}/Data/These_Gaspard/tapioca/abracos/a1/acoustic/EI002_3pings1m/Echointegration.zarr}"
 

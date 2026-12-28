@@ -1,12 +1,11 @@
-import math
 import time
 
-import numpy as np
 import torch
 from torch.utils.data import DataLoader
 
 from ...model import MembershipNet
-from ...rfcm import RFCMLoss, RFCMResult
+from ...rfcm import RFCMLoss
+from .metrics import Metrics
 
 
 def run_epoch(
@@ -62,83 +61,87 @@ def run_epoch(
     ValueError
         If the loader yields no valid pixels.
     """
-    model.train(optimizer is not None)
-    distance, spatial, entropy = 0.0, 0.0, 0.0
-    pixels, pairs, skipped, empty_centers = 0, 0, 0, 0
-    usage = np.zeros(objective.clusters, dtype=np.float64)
-    separation = math.inf
     started = time.perf_counter()
-    with torch.set_grad_enabled(optimizer is not None):
+    if optimizer is None:
+        totals = _validation_pass(model, objective, loader, device)
+    else:
+        totals = _training_pass(model, objective, loader, device, optimizer)
+    if not totals.valid_pixels:
+        raise ValueError("split contains no valid patches")
+    seconds = time.perf_counter() - started
+    return totals.to_record(objective.spatial_weight, seconds, device)
+
+
+def _training_pass(
+    model: MembershipNet,
+    objective: RFCMLoss,
+    loader: DataLoader,
+    device: torch.device,
+    optimizer: torch.optim.Optimizer,
+) -> Metrics:
+    model.train()
+    totals = Metrics.empty(objective.clusters)
+    for batch in loader:
+        # Patches with no valid pixel have nothing to score; drop them.
+        keep = batch["valid"].flatten(1).any(dim=1)
+        totals.skipped_empty_patches += int((~keep).sum().item())
+        if not keep.any():
+            continue
+        inputs = batch["input"][keep].to(device)
+        target = batch["target"][keep].to(device)
+        valid = batch["valid"][keep].to(device)
+
+        optimizer.zero_grad(set_to_none=True)
+        membership = model(inputs)
+        result = objective(membership, target, valid)
+        _check_loss_finite(result.loss)
+        result.loss.backward()
+        _check_grads_finite(model, objective)
+        optimizer.step()
+        _check_params_finite(model, objective)
+        # Read after the step: global centers are a live view of the parameter.
+        totals += Metrics.from_batch(membership, valid, result)
+    return totals
+
+
+def _validation_pass(
+    model: MembershipNet,
+    objective: RFCMLoss,
+    loader: DataLoader,
+    device: torch.device,
+) -> Metrics:
+    model.eval()
+    totals = Metrics.empty(objective.clusters)
+    with torch.no_grad():
         for batch in loader:
-            # Patches with no valid pixel have nothing to score; drop them.
             keep = batch["valid"].flatten(1).any(dim=1)
-            skipped += int((~keep).sum().item())
+            totals.skipped_empty_patches += int((~keep).sum().item())
             if not keep.any():
                 continue
             inputs = batch["input"][keep].to(device)
             target = batch["target"][keep].to(device)
             valid = batch["valid"][keep].to(device)
-            if optimizer is not None:
-                optimizer.zero_grad(set_to_none=True)
-            membership = model(inputs)
-            result: RFCMResult = objective(membership, target, valid)
-            if not torch.isfinite(result.loss):
-                raise RuntimeError("RFCM loss became non-finite")
-            if optimizer is not None:
-                result.loss.backward()
-                # Check gradients before the step so a bad update is never applied.
-                for parameter in (*model.parameters(), *objective.parameters()):
-                    if (
-                        parameter.grad is not None
-                        and not torch.isfinite(parameter.grad).all()
-                    ):
-                        raise RuntimeError("RFCM gradients became non-finite")
-                optimizer.step()
-                for parameter in (*model.parameters(), *objective.parameters()):
-                    if not torch.isfinite(parameter).all():
-                        raise RuntimeError(
-                            "model or prototype parameters became non-finite"
-                        )
 
-            distance += float(result.distance_sum.detach().cpu())
-            spatial += float(result.spatial_sum.detach().cpu())
-            pixels += result.pixels
-            pairs += result.pairs
-            # Invalid pixels are zeroed so they add nothing to usage or entropy.
-            masked = membership.detach() * valid[:, None]
-            usage += masked.sum(dim=(0, 2, 3)).cpu().numpy()
-            entropy += float(
-                (-(masked * membership.detach().clamp_min(1e-12).log()).sum()).cpu()
-            )
-            empty_centers += int((result.center_mass.detach() < 1e-8).sum().item())
-            centers = result.centers.detach().cpu().numpy()
-            distances = np.linalg.norm(
-                centers[:, :, None] - centers[:, None, :], axis=-1
-            )
-            # Exclude each center's zero distance to itself from the minimum.
-            diagonal = np.arange(objective.clusters)
-            distances[:, diagonal, diagonal] = np.inf
-            separation = min(separation, float(distances.min()))
-    if not pixels:
-        raise ValueError("split contains no valid patches")
-    seconds = time.perf_counter() - started
-    distance_mean = distance / pixels
-    spatial_mean = spatial / pairs if pairs else 0.0
-    metrics = {
-        "loss": distance_mean + objective.spatial_weight * spatial_mean,
-        "distance": distance_mean,
-        "spatial": spatial_mean,
-        "valid_pixels": pixels,
-        "valid_directed_pairs": pairs,
-        "skipped_empty_patches": skipped,
-        "membership_usage": (usage / pixels).tolist(),
-        "mean_entropy": entropy / pixels,
-        "near_empty_centers": empty_centers,
-        "min_center_separation_db": separation,
-        "seconds": seconds,
-        "valid_pixels_per_second": pixels / seconds,
-    }
-    # Only MPS memory use is recorded; other devices omit the key.
-    if device.type == "mps":
-        metrics["mps_allocated_bytes"] = torch.mps.current_allocated_memory()
-    return metrics
+            membership = model(inputs)
+            result = objective(membership, target, valid)
+            _check_loss_finite(result.loss)
+            totals += Metrics.from_batch(membership, valid, result)
+    return totals
+
+
+def _check_loss_finite(loss: torch.Tensor) -> None:
+    if not torch.isfinite(loss):
+        raise RuntimeError("RFCM loss became non-finite")
+
+
+def _check_grads_finite(model: MembershipNet, objective: RFCMLoss) -> None:
+    """Check gradients before the step so a bad update is never applied."""
+    for parameter in (*model.parameters(), *objective.parameters()):
+        if parameter.grad is not None and not torch.isfinite(parameter.grad).all():
+            raise RuntimeError("RFCM gradients became non-finite")
+
+
+def _check_params_finite(model: MembershipNet, objective: RFCMLoss) -> None:
+    for parameter in (*model.parameters(), *objective.parameters()):
+        if not torch.isfinite(parameter).all():
+            raise RuntimeError("model or prototype parameters became non-finite")
