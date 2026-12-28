@@ -31,10 +31,10 @@ uv run train-rfcm --input-store "$data" \
   --hidden-channels 32 \
   --patch-pings 256 \
   --patch-depth 128 \
-  --epochs 10 \
-  --batch-size 16 \
+  --epochs 100 \
+  --batch-size 32 \
   --learning-rate 0.0003 \
-  --spatial-weight 1 \
+  --spatial-weight 10 \
   --train-fraction 0.8 \
   --buffer-hours 24 \
   --max-gap-seconds 300 \

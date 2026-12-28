@@ -12,7 +12,10 @@ wheels/
 # Data
 /data/
 output/
+
+# MLFlow
 runs/
+mlartifacts/
 
 # Cache
 .*_cache/
@@ -20,3 +23,4 @@ runs/
 # Other
 .private/
 .DS_Store
+.ipynb_checkpoints
