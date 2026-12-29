@@ -244,9 +244,7 @@ def _fit(
     best_epoch, best_loss = 0, math.inf
     with (output / "metrics.jsonl").open("w") as log:
         for epoch in range(1, config.epochs + 1):
-            train_metrics = run_epoch(
-                model, objective, train_loader, device, optimizer
-            )
+            train_metrics = run_epoch(model, objective, train_loader, device, optimizer)
             validation_metrics = run_epoch(
                 model, objective, validation_loader, device, None
             )
