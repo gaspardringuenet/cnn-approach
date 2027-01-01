@@ -16,7 +16,14 @@ from mlflow.pytorch import log_model
 from torch.utils.data import DataLoader, Subset, random_split
 
 from .data import FREQUENCIES_HZ, Item, PatchDataset, split_at_time_gaps
-from .model import REPO_ROOT, MembershipNet, resolve_device, tracking_uri
+from .model import (
+    REPO_ROOT,
+    BaseMembershipNet,
+    MembershipNet,
+    UNetMembershipNet,
+    resolve_device,
+    tracking_uri,
+)
 from .rfcm import RFCMLoss, RFCMResult
 
 
@@ -44,8 +51,14 @@ class DataConfig:
 class ModelConfig:
     # number of membership classes K (at least 2)
     clusters: int = 8
-    # width of the hidden CNN layers
+    # width of the hidden CNN layers, or of the first UNet level
     hidden_channels: int = 32
+    # cnn sees 5x5 pixels; unet sees a much wider context
+    architecture: Literal["cnn", "unet"] = "cnn"
+    # number of UNet poolings (ignored by the cnn)
+    levels: int = 3
+    # also give the reference-channel Sv to the network (the loss only uses dSv)
+    reference_input: bool = False
 
 
 @dataclass
@@ -122,8 +135,61 @@ def training_statistics(
     )
 
 
+def reference_statistics(
+    patches: Subset[Item] | Sequence[Item],
+) -> tuple[float, float]:
+    """Reference Sv mean and std over the valid pixels of the training patches."""
+    count: int = 0
+    total: float = 0.0
+    total_sq: float = 0.0
+    for index in range(len(patches)):
+        item: Item = patches[index]
+        values: np.ndarray = item["reference"][0][item["valid"]].numpy()
+        values = values.astype(np.float64)
+        count += len(values)
+        total += float(values.sum())
+        total_sq += float((values**2).sum())
+    mean: float = total / count
+    std: float = math.sqrt(max(total_sq / count - mean**2, 0))
+    if not std > 1e-6:
+        raise ValueError("the training reference Sv must vary")
+    return mean, std
+
+
+def build_model(
+    config: ModelConfig,
+    channels: tuple[str, ...],
+    mean: tuple[float, float],
+    std: tuple[float, float],
+    reference: tuple[float, float],
+) -> MembershipNet | UNetMembershipNet:
+    reference_mean, reference_std = reference
+    if config.architecture == "unet":
+        return UNetMembershipNet(
+            config.clusters,
+            config.hidden_channels,
+            levels=config.levels,
+            channels=channels,
+            mean=mean,
+            std=std,
+            use_reference=config.reference_input,
+            reference_mean=reference_mean,
+            reference_std=reference_std,
+        )
+    return MembershipNet(
+        config.clusters,
+        config.hidden_channels,
+        channels=channels,
+        mean=mean,
+        std=std,
+        use_reference=config.reference_input,
+        reference_mean=reference_mean,
+        reference_std=reference_std,
+    )
+
+
 def run_epoch(
-    model: MembershipNet,
+    model: BaseMembershipNet,
     objective: RFCMLoss,
     loader: DataLoader[Item],
     device: torch.device,
@@ -139,7 +205,10 @@ def run_epoch(
         for batch in loader:
             target: torch.Tensor = batch["target"].to(device)
             valid: torch.Tensor = batch["valid"].to(device)
-            result: RFCMResult = objective(model(target, valid), target, valid)
+            reference: torch.Tensor = batch["reference"].to(device)
+            result: RFCMResult = objective(
+                model(target, valid, reference), target, valid
+            )
             if not torch.isfinite(result.loss):
                 raise RuntimeError("loss became non-finite")
             if optimizer is not None:
@@ -210,12 +279,11 @@ def train(config: Config) -> str:
         valid_set, batch_size=run.batch_size, num_workers=run.num_workers
     )
 
-    model: MembershipNet = MembershipNet(
-        config.model.clusters,
-        config.model.hidden_channels,
-        channels=dataset.channels,
-        mean=mean,
-        std=std,
+    reference: tuple[float, float] = (
+        reference_statistics(train_set) if config.model.reference_input else (0.0, 1.0)
+    )
+    model: BaseMembershipNet = build_model(
+        config.model, dataset.channels, mean, std, reference
     ).to(device)
     objective: RFCMLoss = RFCMLoss(
         config.model.clusters,
@@ -241,7 +309,7 @@ def train(config: Config) -> str:
         )
 
         best_loss: float = math.inf
-        best_model: MembershipNet = model
+        best_model: BaseMembershipNet = model
         for epoch in range(1, run.epochs + 1):
             metrics: dict[str, dict[str, float]] = {
                 "train": run_epoch(model, objective, train_loader, device, optimizer),

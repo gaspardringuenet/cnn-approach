@@ -7,9 +7,14 @@ import torch
 import xarray as xr
 from mlflow.entities import Run
 
-from cnn_approach.data import Item, PatchDataset, split_at_time_gaps
-from cnn_approach.model import MembershipNet, load_model
-from cnn_approach.predict import predict
+from cnn_approach.data import Item, PatchDataset, split_at_time_gaps, to_dsv
+from cnn_approach.model import (
+    BaseMembershipNet,
+    MembershipNet,
+    UNetMembershipNet,
+    load_model,
+)
+from cnn_approach.predict import predict_cnn, predict_unet
 from cnn_approach.train import main, training_statistics
 
 CHANNELS: list[str] = ["38 kHz", "70 kHz", "120 kHz"]
@@ -60,29 +65,55 @@ def test_statistics_use_only_the_given_patches():
     assert centers.shape == (3, 2) and len(centers.unique(dim=0)) == 3
 
 
-@pytest.mark.parametrize("mode", ["global", "patch"])
+@pytest.mark.parametrize(
+    ("flags", "expected_class"),
+    [
+        ("--center-mode global", MembershipNet),
+        ("--center-mode patch", MembershipNet),
+        ("--architecture unet --levels 2 --reference-input", UNetMembershipNet),
+    ],
+)
 def test_train_then_load_from_another_directory(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    flags: str,
+    expected_class: type[BaseMembershipNet],
 ):
     monkeypatch.setenv("MLFLOW_TRACKING_URI", f"sqlite:///{tmp_path / 'mlflow.db'}")
     monkeypatch.setattr("cnn_approach.train.REPO_ROOT", tmp_path)
     make_scene().to_zarr(tmp_path / "scene.zarr")
     main(
         f"--store {tmp_path / 'scene.zarr'} --patch-pings 8 --patch-depth 8 "
-        f"--clusters 3 --hidden-channels 4 --epochs 2 --device cpu "
-        f"--center-mode {mode}".split()
+        f"--clusters 3 --hidden-channels 4 --epochs 2 --device cpu {flags}".split()
     )
     run: Run | None = mlflow.last_active_run()
     assert run is not None
     monkeypatch.chdir(tmp_path)
     for name in ("best", "last"):
-        model: MembershipNet = load_model(run.info.run_id, name)
+        model: MembershipNet | UNetMembershipNet = load_model(run.info.run_id, name)
+        assert type(model) is expected_class
         assert model.channels == tuple(CHANNELS) and not model.training
         assert model.std.ne(1).all()
+        assert model.reference_std.ne(1).item() == model.use_reference
+
+
+def single_pass(model: BaseMembershipNet, scene: xr.Dataset) -> np.ndarray:
+    """Predict each time segment in one forward pass, without chunking."""
+    expected: list[np.ndarray] = []
+    for segment in split_at_time_gaps(scene, 300):
+        dsv, valid, reference = to_dsv(segment.Sv.values)
+        with torch.inference_mode():
+            out: torch.Tensor = model(
+                torch.from_numpy(dsv)[None],
+                torch.from_numpy(valid)[None],
+                torch.from_numpy(reference)[None],
+            )[0]
+        expected.append(np.where(valid, out.numpy(), np.nan))
+    return np.concatenate(expected, 1)
 
 
 @pytest.mark.parametrize("chunk_pings", [1, 7, 31, 1000])
-def test_chunked_prediction_matches_single_pass(tmp_path: Path, chunk_pings: int):
+def test_chunked_cnn_prediction_matches_single_pass(tmp_path: Path, chunk_pings: int):
     torch.manual_seed(0)
     model: MembershipNet = MembershipNet(3, 4, mean=(1, 2), std=(3, 4)).eval()
     scene: xr.Dataset = make_scene()
@@ -90,20 +121,34 @@ def test_chunked_prediction_matches_single_pass(tmp_path: Path, chunk_pings: int
     scene.to_zarr(tmp_path / "scene.zarr")
     sv: xr.DataArray = xr.open_zarr(tmp_path / "scene.zarr").Sv.isel(channel=[2, 0, 1])
 
-    result: xr.DataArray = predict(model, sv, chunk_pings=chunk_pings, device="cpu")
+    result: xr.DataArray = predict_cnn(model, sv, chunk_pings=chunk_pings, device="cpu")
     result.to_zarr(tmp_path / "prediction.zarr")
     saved: xr.DataArray = xr.open_zarr(tmp_path / "prediction.zarr").membership
 
-    expected: list[np.ndarray] = []
-    for segment in split_at_time_gaps(scene, 300):
-        values: np.ndarray = segment.Sv.values
-        valid: np.ndarray = np.isfinite(values).all(axis=0)
-        dsv: torch.Tensor = torch.from_numpy(
-            np.where(valid, values[1:] - values[:1], 0)
-        )
-        with torch.inference_mode():
-            out: torch.Tensor = model(dsv[None], torch.from_numpy(valid)[None])[0]
-        expected.append(np.where(valid, out.numpy(), np.nan))
-    np.testing.assert_allclose(saved.values, np.concatenate(expected, 1), atol=1e-6)
+    np.testing.assert_allclose(saved.values, single_pass(model, scene), atol=1e-6)
     assert np.isnan(saved.values[:, 5, 3]).all()
     np.testing.assert_array_equal(saved.ping_time, scene.ping_time)
+
+
+# Segments of 150 pings leave short tails for some of these chunk sizes.
+@pytest.mark.parametrize("chunk_pings", [1, 36, 70, 148, 1000])
+def test_chunked_unet_prediction_matches_single_pass(chunk_pings: int):
+    torch.manual_seed(0)
+    model: UNetMembershipNet = UNetMembershipNet(
+        3,
+        4,
+        levels=2,
+        mean=(1, 2),
+        std=(3, 4),
+        use_reference=True,
+        reference_mean=-70,
+        reference_std=5,
+    ).eval()
+    scene: xr.Dataset = make_scene(n_pings=300, n_depths=21)
+    scene.Sv[0, 5, 3] = np.nan
+
+    result: xr.DataArray = predict_unet(
+        model, scene.Sv, chunk_pings=chunk_pings, device="cpu"
+    ).compute()
+
+    np.testing.assert_allclose(result.values, single_pass(model, scene), atol=1e-5)

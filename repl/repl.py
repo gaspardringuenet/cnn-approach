@@ -26,8 +26,8 @@ from cnn_approach.data import (
     make_cells,
     sample_patch,
 )
-from cnn_approach.model import MembershipNet, load_model
-from cnn_approach.predict import predict
+from cnn_approach.model import MembershipNet, UNetMembershipNet, load_model
+from cnn_approach.predict import predict_cnn, predict_unet
 
 # %% Hyperparams
 DATA: str = "~/Data/tapioca/abracos/a1/acoustic/EI002_3pings1m/Echointegration.zarr"
@@ -87,7 +87,7 @@ dataset: PatchDataset = PatchDataset(
 print(f"Built {len(dataset)} patches in {time.perf_counter() - start:.2f} s")
 
 # %% Load a model from MLflow
-model: MembershipNet = load_model(RUN_ID)
+model: MembershipNet | UNetMembershipNet = load_model(RUN_ID)
 
 # %% Display a random patch
 i: int = random.randrange(len(dataset))
@@ -106,10 +106,16 @@ fig.suptitle(f"Patch n°{i} - max depth: {patch_sv.depth.max().values:.0f} [m]")
 
 # %% Predict & plot results
 with torch.inference_mode():
-    preds: np.ndarray = model(item["target"][None], item["valid"][None])[0].numpy()
+    preds: np.ndarray = model(
+        item["target"][None], item["valid"][None], item["reference"][None]
+    )[0].numpy()
 
 # %% Predict on any Sv DataArray (lazy until computed)
-membership: xr.DataArray = predict(model, ds_MVBS["Sv"])
+membership: xr.DataArray
+if isinstance(model, UNetMembershipNet):
+    membership = predict_unet(model, ds_MVBS["Sv"])
+else:
+    membership = predict_cnn(model, ds_MVBS["Sv"])
 day: xr.DataArray = membership.sel(ping_time="2015-10-06").compute()
 
 # %%

@@ -75,17 +75,18 @@ def channel_labels(
     return tuple(labels)
 
 
-def to_dsv(sv: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Turn ``(3, pings, depths)`` Sv into zero-filled dSv and a validity mask.
+def to_dsv(sv: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Turn ``(3, pings, depths)`` Sv into dSv, a validity mask and reference Sv.
 
     The first channel is the reference. A pixel is valid when all three channels
-    are finite.
+    are finite. The ``(2, ...)`` dSv and ``(1, ...)`` reference Sv are
+    zero-filled elsewhere.
     """
     sv = np.asarray(sv, dtype=np.float32)
     valid: np.ndarray = np.isfinite(sv).all(axis=0)
     with np.errstate(invalid="ignore"):
         dsv: np.ndarray = sv[1:] - sv[:1]
-    return np.where(valid, dsv, 0), valid
+    return np.where(valid, dsv, 0), valid, np.where(valid, sv[:1], 0)
 
 
 def split_at_time_gaps[T: (xr.Dataset, xr.DataArray)](
@@ -120,7 +121,8 @@ class PatchDataset(Dataset[Item]):
 
     Notes
     -----
-    Items hold ``target``, the raw ``(2, pings, depths)`` dSv, and the boolean
+    Items hold ``target``, the raw ``(2, pings, depths)`` dSv, ``reference``,
+    the ``(1, pings, depths)`` Sv of the reference channel, and the boolean
     ``valid`` mask. Patches crossing a scene edge are padded with invalid pixels.
     Creation reads every candidate patch once to count its valid pixels.
     """
@@ -152,14 +154,16 @@ class PatchDataset(Dataset[Item]):
         if not self.patches:
             raise ValueError("no patch has enough valid pixels")
 
-    def _read(self, patch: Patch) -> tuple[np.ndarray, np.ndarray]:
+    def _read(self, patch: Patch) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         ds: xr.Dataset = self.scenes[patch.scene_index]
         window: dict[str, slice] = {
             "ping_time": slice(patch.p, patch.p + self.patch_shape[0]),
             "depth": slice(patch.d, patch.d + self.patch_shape[1]),
         }
         sv: xr.DataArray = ds.Sv.isel(window).sel(channel=list(self.channels))
-        dsv, valid = to_dsv(sv.transpose("channel", "ping_time", "depth").values)
+        dsv, valid, reference_sv = to_dsv(
+            sv.transpose("channel", "ping_time", "depth").values
+        )
         if "valid" in ds:
             valid &= ds.valid.isel(window).transpose("ping_time", "depth").values
         target: np.ndarray = np.zeros((2, *self.patch_shape), dtype=np.float32)
@@ -167,11 +171,17 @@ class PatchDataset(Dataset[Item]):
         p, d = valid.shape
         target[:, :p, :d] = np.where(valid, dsv, 0)
         mask[:p, :d] = valid
-        return target, mask
+        reference: np.ndarray = np.zeros((1, *self.patch_shape), dtype=np.float32)
+        reference[:, :p, :d] = np.where(valid, reference_sv, 0)
+        return target, mask, reference
 
     def __len__(self) -> int:
         return len(self.patches)
 
     def __getitem__(self, index: int) -> Item:
-        target, valid = self._read(self.patches[index])
-        return {"target": torch.from_numpy(target), "valid": torch.from_numpy(valid)}
+        target, valid, reference = self._read(self.patches[index])
+        return {
+            "target": torch.from_numpy(target),
+            "valid": torch.from_numpy(valid),
+            "reference": torch.from_numpy(reference),
+        }
