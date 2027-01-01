@@ -11,6 +11,7 @@ dependencies = [
     "numpy>=2.0",
     "scipy>=1.13",
     "torch>=2.4",
+    "tqdm>=4.70.2",
     "tyro>=1.0.17",
     "xarray>=2024.11",
     "zarr>=3",

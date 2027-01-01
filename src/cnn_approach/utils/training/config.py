@@ -7,6 +7,82 @@ from typing import Literal
 FREQUENCIES_HZ = (38000.0, 70000.0, 120000.0)
 
 
+@dataclass
+class RunConfig: ...
+
+
+@dataclass
+class ModelConfig:
+    # number of membership classes K (at least 2)
+    clusters: int = 8
+    # width of the hidden CNN layers
+    hidden_channels: int = 32
+
+
+@dataclass
+class DataConfig:
+    # source store, split chronologically into train/validation
+    store: str | None = None
+    # nominal Hz: reference, 2nd, 3rd
+    frequencies_hz: tuple[float, ...] = FREQUENCIES_HZ
+    # share of pings used for training in the chronological split
+    train_fraction: float = 0.8
+    # hours skipped before validation to limit leakage
+    buffer_hours: float = 24
+    # ping-time gap that splits a scene into independent segments
+    max_gap_seconds: float = 300
+    # one shared set or one per patch
+    center_mode: Literal["global", "patch"] = "global"
+    # patch length along pings
+    patch_pings: int = 256
+    # patch length along depth samples
+    patch_depth: int = 128
+    # drop patches with fewer valid pixels than this
+    min_samples: int = 1
+    # random patch offset within its cell, % of patch size
+    shift_size_pct: float = 10.0
+
+
+@dataclass
+class LossConfig:
+    # fuzzy exponent m (> 1); higher gives softer memberships
+    fuzzifier: float = 2.0
+    # weight of the cross-cluster neighbour penalty
+    spatial_weight: float = 10.0
+    # neighbour penalty weight along pings
+    ping_weight: float = 1.0
+    # neighbour penalty weight along depth
+    depth_weight: float = 1.0
+    # neighbour penalty weight for diagonal neighbours
+    diagonal_weight: float = 1.0
+
+
+@dataclass
+class TrainingConfig2:
+    # Run configuration
+    run: RunConfig
+    # Dataset configuration
+    data: DataConfig
+    # MembershipNet model configuration
+    model: ModelConfig
+    # loss configuration
+    loss: LossConfig
+    # new output directory
+    output: str
+    # training passes over the training patches
+    epochs: int = 20
+    # patches per optimizer step
+    batch_size: int = 2
+    # Adam learning rate
+    learning_rate: float = 0.001
+    # random seed (nonnegative)
+    seed: int = 0
+    # compute device
+    device: Literal["auto", "cpu", "mps", "cuda"] = "auto"
+    # DataLoader workers for patch loading (0 = in-process)
+    num_workers: int = 0
+
+
 @dataclass(frozen=True)
 class TrainingConfig:
     # new output directory
