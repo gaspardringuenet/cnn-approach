@@ -26,4 +26,5 @@ uv run train-rfcm --store "$data" \
   --spatial-weight 10 \
   --train-fraction 0.8 \
   --max-gap-seconds 300 \
-  --shift-size-pct 10
+  --shift-size-pct 10 \
+  "$@"
