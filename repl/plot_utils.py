@@ -11,7 +11,7 @@ from matplotlib.image import AxesImage
 from matplotlib.patches import Rectangle
 from mpl_toolkits.axes_grid1 import ImageGrid
 
-from cnn_approach.utils.data.sampler import Cell, Patch
+from cnn_approach.data import Cell, Patch
 
 
 # Override echogram function

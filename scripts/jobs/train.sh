@@ -12,17 +12,9 @@ set -euo pipefail
 cd "$SLURM_SUBMIT_DIR"
 uv sync --extra jupyterlab
 
-export MLFLOW_TRACKING_URI="${MLFLOW_TRACKING_URI:-sqlite:///runs/mlflow/mlflow.db}"
-mkdir -p runs/mlflow
-
 data="${DATA_STORE:-${HOME}/Data/These_Gaspard/tapioca/abracos/a1/acoustic/EI002_3pings1m/Echointegration.zarr}"
 
-mkdir -p output
-run_dir="$(mktemp -d output/real-data.XXXXXX)"
-echo "Output directory: $run_dir"
-
 uv run train-rfcm --store "$data" \
-  --output "$run_dir/training" \
   --center-mode global \
   --clusters 8 \
   --hidden-channels 32 \
@@ -33,6 +25,5 @@ uv run train-rfcm --store "$data" \
   --learning-rate 0.0003 \
   --spatial-weight 10 \
   --train-fraction 0.8 \
-  --buffer-hours 24 \
   --max-gap-seconds 300 \
   --shift-size-pct 10

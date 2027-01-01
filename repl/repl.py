@@ -4,7 +4,11 @@ import time
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
+import numpy as np
+import torch
 import xarray as xr
+from matplotlib.figure import Figure
+from matplotlib.image import AxesImage
 from plot_utils import (
     draw_cells,
     draw_patches,
@@ -14,14 +18,16 @@ from plot_utils import (
     plot_one_patch,
 )
 
-from cnn_approach.model import MembershipNet
-from cnn_approach.utils.data import PatchDataset, fit_normalization
-from cnn_approach.utils.data.sampler import (
+from cnn_approach.data import (
     Cell,
+    Item,
     Patch,
-    make_scene_cells,
-    shift_patches_in_cells,
+    PatchDataset,
+    make_cells,
+    sample_patch,
 )
+from cnn_approach.model import MembershipNet, load_model
+from cnn_approach.predict import predict
 
 # %% Hyperparams
 DATA: str = "~/Data/tapioca/abracos/a1/acoustic/EI002_3pings1m/Echointegration.zarr"
@@ -30,6 +36,7 @@ DEPTH_LIMIT: float = 250.0
 PATCH_SHAPE: tuple[int, int] = (256, 256)
 SHIFT_SIZE_PCT: float = 10
 FREQUENCIES_HZ: tuple[float, ...] = (38e3, 70e3, 120e3)
+RUN_ID: str = "<MLflow run ID>"  # printed by train-rfcm, also in the MLflow UI
 
 # %% Matplotlib config
 mpl.rcParams["figure.figsize"] = (15, 4.5)
@@ -37,40 +44,26 @@ mpl.rcParams["figure.constrained_layout.use"] = True
 mpl.rcParams["figure.dpi"] = 300
 
 # %% Open acoustic dataset
-ds_MVBS: xr.Dataset = xr.open_zarr(DATA)
+ds_MVBS: xr.Dataset = xr.open_zarr(DATA, chunks=None)
 
 # %% Select a 24-hour scene
 scene: xr.Dataset = ds_MVBS.sel(ping_time="2015-10-06")
 echogram(scene.Sv, depth_limit=DEPTH_LIMIT)
 
 # %% Overlay a grid
-n_pings = scene.sizes["ping_time"]
-n_depths = scene.sel(depth=slice(None, DEPTH_LIMIT)).sizes["depth"]
+n_pings: int = scene.sizes["ping_time"]
+n_depths: int = scene.sel(depth=slice(None, DEPTH_LIMIT)).sizes["depth"]
 
 # Build grid
-cells: list[Cell] = list(
-    make_scene_cells(
-        sampling="cells",
-        patch_shape=PATCH_SHAPE,
-        n_pings=n_pings,
-        n_depths=n_depths,
-        shift_size_pct=SHIFT_SIZE_PCT,
-    )
-)
+cells: list[Cell] = list(make_cells(n_pings, n_depths, PATCH_SHAPE, SHIFT_SIZE_PCT))
 # Display on top of echogram
 echogram(scene.Sv, depth_limit=DEPTH_LIMIT)
 draw_cells(scene.Sv, cells, zorder=3)
 
 # %% Creating shifted cells within the
-patches = [
-    Patch(index=-1, scene_index=0, p=cell.p, d=cell.d, cell=cell) for cell in cells
+patches: list[Patch] = [
+    sample_patch(cell, (256, 128), seed=0, scene_index=0) for cell in cells
 ]
-shift_patches_in_cells(
-    patches,
-    patch_shape=(256, 128),
-    seed=0,
-    scene_index=0,
-)
 echogram(scene.Sv, depth_limit=DEPTH_LIMIT)
 # draw_cells(scene.Sv, cells, zorder=3)
 draw_patches(scene.Sv, patches, patch_shape=PATCH_SHAPE)
@@ -82,48 +75,45 @@ ds_MVBS["Sv"].loc[{"channel": "120 kHz"}] = (
     ds_MVBS["Sv"].sel(channel="120 kHz").where(ds_MVBS.depth <= 250)
 )
 
-start = time.perf_counter()
+start: float = time.perf_counter()
 # Create PatchDataset
 dataset: PatchDataset = PatchDataset(
-    input=[ds_MVBS],
-    patch_shape=PATCH_SHAPE,
-    frequencies_hz=(38e3, 70e3, 120e3),
-    shift_patches=True,
-    sampling="cells",
+    [ds_MVBS],
+    PATCH_SHAPE,
+    frequencies_hz=FREQUENCIES_HZ,
     seed=0,
-    shift_size_pct=10,
+    shift_size_pct=SHIFT_SIZE_PCT,
 )
-step = time.perf_counter()
-dataset.normalization = fit_normalization(dataset)
-end = time.perf_counter()
-print(
-    f"{f'Time to build {len(dataset)} patches':<30} : {step - start:.2f} s"
-    f"\n{'Time to fit normalization':<30} : {end - step:.2f} s"
-)
+print(f"Built {len(dataset)} patches in {time.perf_counter() - start:.2f} s")
 
-# %% Load a model from checkpoint.pt
-model: MembershipNet = MembershipNet.from_checkpoint("../output/models/checkpoint.pt")
+# %% Load a model from MLflow
+model: MembershipNet = load_model(RUN_ID)
 
 # %% Display a random patch
-i = random.randint(0, len(dataset))
-patch_data, valid = dataset.read(i)
+i: int = random.randrange(len(dataset))
+item: Item = dataset[i]
+patch_data: np.ndarray = item["target"].numpy()
+valid: np.ndarray = item["valid"].numpy()
 patch: Patch = dataset.patches[i]
-patch_sv = dataset.scenes[patch.scene_index]["Sv"].isel(
+patch_sv: xr.DataArray = dataset.scenes[patch.scene_index]["Sv"].isel(
     ping_time=slice(patch.p, patch.p + PATCH_SHAPE[0]),
     depth=slice(patch.d, patch.d + PATCH_SHAPE[1]),
     channel=[0, 1, 2],
 )
-fig = plt.figure(figsize=(12, 4))
+fig: Figure = plt.figure(figsize=(12, 4))
 plot_one_patch(patch_sv.values, patch_data, valid, fig)
 fig.suptitle(f"Patch n°{i} - max depth: {patch_sv.depth.max().values:.0f} [m]")
 
 # %% Predict & plot results
-model.eval()
-preds = model(dataset[i]["input"])
-preds = preds.detach().numpy()
+with torch.inference_mode():
+    preds: np.ndarray = model(item["target"][None], item["valid"][None])[0].numpy()
+
+# %% Predict on any Sv DataArray (lazy until computed)
+membership: xr.DataArray = predict(model, ds_MVBS["Sv"])
+day: xr.DataArray = membership.sel(ping_time="2015-10-06").compute()
 
 # %%
-n_classes = preds.shape[0]
+n_classes: int = preds.shape[0]
 fig, axes = plt.subplots(
     3,
     4,
@@ -136,7 +126,7 @@ axes = axes.flatten()
 vmin, vmax = preds.min(), preds.max()
 for i, ax in enumerate(axes):
     if i < n_classes:
-        im = plot_membership(
+        im: AxesImage = plot_membership(
             preds,
             valid,
             cluster=i,

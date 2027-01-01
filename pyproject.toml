@@ -5,13 +5,10 @@ description = "Spatial clustering experiments for multifrequency acoustic data"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "fancy-echograms @ git+https://github.com/gaspardringuenet/fancy-echograms.git@2ba9ca3d6ba4e6fab30643928fd8a1e9faf683f9",
-    "matplotlib>=3.11.2",
+    "dask>=2026.11.0",
     "mlflow>=3.19.0",
     "numpy>=2.0",
-    "scipy>=1.13",
     "torch>=2.4",
-    "tqdm>=4.70.2",
     "tyro>=1.0.17",
     "xarray>=2024.11",
     "zarr>=3",
@@ -24,11 +21,7 @@ jupyterlab = [
 ]
 
 [project.scripts]
-generate-synthetic = "cnn_approach.pipe.synthetic.build:main"
-train-rfcm = "cnn_approach.pipe.a_train:main"
-inspect-rfcm = "cnn_approach.pipe.b_inspect:main"
-infer-rfcm = "cnn_approach.pipe.c_infer:main"
-plot-regions = "cnn_approach.pipe.d_region_plots:main"
+train-rfcm = "cnn_approach.train:main"
 
 [build-system]
 requires = ["setuptools>=75"]
@@ -44,8 +37,11 @@ explicit = true
 
 [tool.uv.sources]
 torch = { index = "pytorch-cu128", marker = "sys_platform == 'linux'" }
+fancy-echograms = { git = "https://github.com/gaspardringuenet/fancy-echograms.git", rev = "2ba9ca3d6ba4e6fab30643928fd8a1e9faf683f9" }
 
 [dependency-groups]
 dev = [
+    "fancy-echograms",
     "ipykernel>=7.4.0",
+    "matplotlib>=3.11.2",
 ]
