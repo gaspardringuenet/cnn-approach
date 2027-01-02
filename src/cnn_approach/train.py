@@ -15,7 +15,7 @@ from mlflow.entities import Experiment
 from mlflow.pytorch import log_model
 from torch.utils.data import DataLoader, Subset, random_split
 
-from .data import FREQUENCIES_HZ, Item, PatchDataset, split_at_time_gaps
+from .data import Item, PatchDataset, split_at_time_gaps
 from .model import (
     REPO_ROOT,
     BaseMembershipNet,
@@ -31,8 +31,8 @@ from .rfcm import RFCMLoss, RFCMResult
 class DataConfig:
     # source Zarr store
     store: str
-    # nominal Hz: reference, 2nd, 3rd
-    frequencies_hz: tuple[float, float, float] = FREQUENCIES_HZ
+    # nominal Hz of the reference channel, then the two compared to it
+    frequencies_hz: tuple[float, float, float]
     # share of patches used for training; the rest is for validation
     train_fraction: float = 0.8
     # ping-time gap that splits the store into independent segments

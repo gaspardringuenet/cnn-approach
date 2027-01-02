@@ -10,8 +10,6 @@ import torch
 import xarray as xr
 from torch.utils.data import Dataset
 
-FREQUENCIES_HZ: tuple[float, float, float] = (38e3, 70e3, 120e3)
-
 # One PatchDataset item, or a batch of them.
 Item = dict[str, torch.Tensor]
 
@@ -132,7 +130,7 @@ class PatchDataset(Dataset[Item]):
         scenes: list[xr.Dataset],
         patch_shape: tuple[int, int],
         *,
-        frequencies_hz: tuple[float, ...] = FREQUENCIES_HZ,
+        frequencies_hz: tuple[float, ...],
         seed: int = 0,
         shift_size_pct: float = 10,
         min_samples: int = 100,

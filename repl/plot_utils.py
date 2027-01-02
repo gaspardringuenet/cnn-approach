@@ -183,7 +183,10 @@ def plot_classes(
     ax = ax or plt.gca()
 
     n = preds.shape[0]
-    colors = cmap(np.linspace(0, 1, n))
+    if isinstance(cmap, ListedColormap):
+        colors = [cmap(i % cmap.N) for i in range(n)]
+    else:
+        colors = cmap(np.linspace(0, 1, n))
     cmap = ListedColormap(["grey", *colors])
 
     classes = np.argmax(preds, axis=0)

@@ -36,7 +36,9 @@ DEPTH_LIMIT: float = 250.0
 PATCH_SHAPE: tuple[int, int] = (256, 256)
 SHIFT_SIZE_PCT: float = 10
 FREQUENCIES_HZ: tuple[float, ...] = (38e3, 70e3, 120e3)
-RUN_ID: str = "<MLflow run ID>"  # printed by train-rfcm, also in the MLflow UI
+RUN_ID: str = (
+    "467b777d2024489ea6b0f6a52471a823"  # printed by train-rfcm, also in the MLflow UI
+)
 
 # %% Matplotlib config
 mpl.rcParams["figure.figsize"] = (15, 4.5)
@@ -87,7 +89,9 @@ dataset: PatchDataset = PatchDataset(
 print(f"Built {len(dataset)} patches in {time.perf_counter() - start:.2f} s")
 
 # %% Load a model from MLflow
-model: MembershipNet | UNetMembershipNet = load_model(RUN_ID)
+model: MembershipNet | UNetMembershipNet = torch.load(
+    "model.pth", map_location="cpu", weights_only=False
+).eval()
 
 # %% Display a random patch
 i: int = random.randrange(len(dataset))
@@ -109,14 +113,6 @@ with torch.inference_mode():
     preds: np.ndarray = model(
         item["target"][None], item["valid"][None], item["reference"][None]
     )[0].numpy()
-
-# %% Predict on any Sv DataArray (lazy until computed)
-membership: xr.DataArray
-if isinstance(model, UNetMembershipNet):
-    membership = predict_unet(model, ds_MVBS["Sv"])
-else:
-    membership = predict_cnn(model, ds_MVBS["Sv"])
-day: xr.DataArray = membership.sel(ping_time="2015-10-06").compute()
 
 # %%
 n_classes: int = preds.shape[0]
@@ -140,7 +136,7 @@ for i, ax in enumerate(axes):
             cmap="plasma",
             vmin=vmin,
             vmax=vmax,
-            norm="log",
+            # norm="log",
         )
         ax.set_title(f"Cluster {i}")
         if i % 4 == 3:
@@ -149,3 +145,36 @@ for i, ax in enumerate(axes):
         plot_classes(preds, valid, ax=ax)
     else:
         ax.set_visible(False)
+
+# %% Plot classes R(f) for the patch
+vmin, vmax = -90, -50
+confidence = 0.0
+fig, axes = plt.subplots(2, 4, figsize=(12, 4), sharex=True, sharey=True)
+axes = axes.flatten()
+classes = np.argmax(preds, axis=0)
+best = preds.max(axis=0)
+classes = np.where(best >= confidence, classes, -1)
+colors = plt.get_cmap("tab10").colors
+for ax, cluster in zip(axes, range(n_classes)):
+    mask: np.ndarray = valid & (classes == cluster)
+    data: xr.DataArray = patch_sv.where(mask)
+    data = data.stack(pixel=("ping_time", "depth")).transpose("channel", "pixel")
+    mean: np.ndarray = data.mean(dim="pixel").values
+    std: np.ndarray = data.std(dim="pixel").values
+    freqs: np.ndarray = ds_MVBS.sel(channel=data.channel).frequency_nominal.values / 1e3
+    ax.fill_between(freqs, mean - std, mean + std, alpha=0.5, color=colors[cluster])
+    ax.plot(freqs, mean, color=colors[cluster])
+    ax.set_title(f"Cluster {cluster}")
+    ax.set_xlabel("Frequency [kHz]")
+    ax.set_ylabel("Sv [dB]")
+    ax.set_axisbelow(True)
+    ax.grid(True)
+
+
+# %% Predict on any Sv DataArray (lazy until computed)
+# membership: xr.DataArray
+# if isinstance(model, UNetMembershipNet):
+#     membership = predict_unet(model, ds_MVBS["Sv"])
+# else:
+#     membership = predict_cnn(model, ds_MVBS["Sv"])
+# day: xr.DataArray = membership.sel(ping_time="2015-10-06").compute()

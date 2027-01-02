@@ -12,19 +12,21 @@ set -euo pipefail
 cd "$SLURM_SUBMIT_DIR"
 uv sync --extra jupyterlab
 
-data="${DATA_STORE:-${HOME}/Data/These_Gaspard/tapioca/abracos/a1/acoustic/EI002_3pings1m/Echointegration.zarr}"
+data="${DATA_STORE:-${HOME}/Data/These_Gaspard/tapioca/abracos/a1/acoustic/EI002_3pings1m/120kHz250m/Echointegration.zarr}"
 
+# loss, model and training settings; comments must stay outside the continued command
 uv run train-rfcm --store "$data" \
-  --center-mode global \
-  --clusters 8 \
-  --hidden-channels 32 \
+  --frequencies-hz 38e3 70e3 120e3 \
   --patch-pings 256 \
-  --patch-depth 128 \
-  --epochs 100 \
-  --batch-size 32 \
-  --learning-rate 0.0003 \
-  --spatial-weight 10 \
+  --patch-depth 256 \
   --train-fraction 0.8 \
   --max-gap-seconds 300 \
   --shift-size-pct 10 \
+  --center-mode global \
+  --spatial-weight 100 \
+  --clusters 8 \
+  --hidden-channels 32 \
+  --epochs 200 \
+  --batch-size 32 \
+  --learning-rate 0.001 \
   "$@"

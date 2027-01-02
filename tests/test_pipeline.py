@@ -44,7 +44,11 @@ def test_patches_stay_within_segments_and_are_masked():
     segments: list[xr.Dataset] = split_at_time_gaps(scene, 300)
     assert [s.sizes["ping_time"] for s in segments] == [32, 32]
     dataset: PatchDataset = PatchDataset(
-        segments, (40, 24), shift_size_pct=0, min_samples=1
+        segments,
+        (40, 24),
+        frequencies_hz=(38e3, 70e3, 120e3),
+        shift_size_pct=0,
+        min_samples=1,
     )
     assert len(dataset) == 2
     item: Item = dataset[0]
@@ -83,7 +87,8 @@ def test_train_then_load_from_another_directory(
     monkeypatch.setattr("cnn_approach.train.REPO_ROOT", tmp_path)
     make_scene().to_zarr(tmp_path / "scene.zarr")
     main(
-        f"--store {tmp_path / 'scene.zarr'} --patch-pings 8 --patch-depth 8 "
+        f"--store {tmp_path / 'scene.zarr'} --frequencies-hz 38e3 70e3 120e3 "
+        f"--patch-pings 8 --patch-depth 8 "
         f"--clusters 3 --hidden-channels 4 --epochs 2 --device cpu {flags}".split()
     )
     run: Run | None = mlflow.last_active_run()
